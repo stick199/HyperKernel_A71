@@ -1,0 +1,140 @@
+name: Build HyperKernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v1.0-hyper-a71)"
+        required: true
+        type: string
+        default: "v1.0-hyper-a71"
+      publish_release:
+        description: "Publish AnyKernel3 zip & raw boot bundle to GitHub Releases"
+        required: true
+        type: boolean
+        default: true
+      changelog:
+        description: "Optional changelog text for release notes"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-a71:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout HyperKernel source
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git curl unzip wget zip zstd \
+            bc bison flex libssl-dev libelf-dev
+
+      - name: Download Google Clang (clang-r639965)
+        run: |
+          wget -q -O llvm.tar.gz "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/mirror-goog-main-llvm-toolchain-source/clang-r639965.tar.gz"
+          mkdir -p llvm-24
+          tar -xf llvm.tar.gz -C llvm-24
+          rm -f llvm.tar.gz
+          ./llvm-24/bin/clang --version
+
+      - name: Build HyperKernel for Galaxy A71 (a71 / sdmmagpie)
+        run: |
+          chmod +x build.sh
+          bash build.sh a71 a71xxx sdmmagpie "${{ inputs.release_tag }}"
+
+      - name: Verify outputs and record enabled config flags
+        run: |
+          set -euo pipefail
+          for f in out/raw_bundle/Image out/raw_bundle/dtb out/raw_bundle/dtbo.img out/raw_bundle/kernel.release AnyKernel3/Image AnyKernel3/dtb AnyKernel3/dtbo.img; do
+            test -s "$f" || { echo "ERROR: Missing output file: $f" >&2; exit 1; }
+          done
+
+          KREL="$(cat out/raw_bundle/kernel.release)"
+          FLAGS="$(grep -E '^CONFIG_(LOCALVERSION|EROFS_FS|TCP_CONG_BBR|DEFAULT_TCP_CONG|NET_SCH_FQ_CODEL|DEFAULT_FQ_CODEL|IOSCHED_BFQ|MQ_IOSCHED_KYBER|WIREGUARD|CRYPTO_ZSTD|KSU|KSU_SUSFS|LTO_CLANG|THINLTO|SCHED_DEBUG|NTFS_DEBUG)=' out/.config || true)"
+          echo "=== Kernel Release: ${KREL} ==="
+          echo "${FLAGS}"
+
+          {
+            echo "## HyperKernel Build Summary (\`${KREL}\`)"
+            echo ""
+            echo "- **Device**: Samsung Galaxy A71 4G (\`SM-A715F\` / \`a71\`)"
+            echo "- **Tag**: \`${{ inputs.release_tag }}\`"
+            echo "- **Commit**: \`${GITHUB_SHA}\`"
+            echo ""
+            echo "### Key Enabled Config Flags"
+            echo '```ini'
+            echo "${FLAGS}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Package AnyKernel3 zip, raw boot bundle, and checksums
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release_tag }}"
+          mkdir -p out_release
+
+          (
+            cd AnyKernel3
+            zip -r9 -q "${GITHUB_WORKSPACE}/out_release/HyperKernel-a71-${TAG}-AnyKernel3.zip" . -x '.git*' 'README.md' 'LICENSE'
+          )
+          tar -czf "out_release/HyperKernel-a71-${TAG}-boot-bundle.tar.gz" -C out/raw_bundle Image dtb dtbo.img kernel.release
+          if [[ -f "out/susfs4ksu-lkm-${TAG}.zip" ]]; then
+            cp -f "out/susfs4ksu-lkm-${TAG}.zip" "out_release/susfs4ksu-lkm-${TAG}.zip"
+          fi
+          (
+            cd out_release
+            sha256sum * > SHA256SUMS.txt
+          )
+          ls -lh out_release
+
+      - name: Build release notes
+        run: |
+          set -euo pipefail
+          KREL="$(cat out/raw_bundle/kernel.release)"
+          TAG="${{ inputs.release_tag }}"
+          {
+            echo "## HyperKernel \`${TAG}\` — Samsung Galaxy A71 4G (\`SM-A715F\`)"
+            echo ""
+            echo "- **Kernel version**: \`${KREL}\`"
+            echo "- **Source commit**: [\`${GITHUB_SHA:0:8}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})"
+            echo "- **Assets**:"
+            echo "  - \`HyperKernel-a71-${TAG}-AnyKernel3.zip\` — flash via TWRP / OrangeFox"
+            echo "  - \`HyperKernel-a71-${TAG}-boot-bundle.tar.gz\` — raw \`Image\`, \`dtb\`, \`dtbo.img\` for ROM integration"
+            if [[ -f "out_release/susfs4ksu-lkm-${TAG}.zip" ]]; then
+              echo "  - \`susfs4ksu-lkm-${TAG}.zip\` — optional SuSFS KernelSU guard LKM module"
+            fi
+            echo "  - \`SHA256SUMS.txt\` — integrity verification"
+            if [[ -n "${{ inputs.changelog }}" ]]; then
+              echo ""
+              echo "### Changelog"
+              printf "%s\n" "${{ inputs.changelog }}"
+            fi
+          } > release_notes.md
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperKernel-a71-${{ inputs.release_tag }}
+          path: out_release/*
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: "HyperKernel A71 — ${{ inputs.release_tag }}"
+          body_path: release_notes.md
+          files: out_release/*
