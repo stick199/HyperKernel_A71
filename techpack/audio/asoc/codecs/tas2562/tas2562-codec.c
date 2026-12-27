@@ -44,6 +44,8 @@
 #include <linux/mutex.h>
 #include <sound/hyper_sound_control.h>
 
+#include "tas2562.h"
+
 #ifdef CONFIG_SOUND_CONTROL
 static struct tas2562_priv *g_tas2562_sc;
 static unsigned int g_tas2562_base_reg0;
@@ -73,8 +75,6 @@ static void tas2562_sc_reapply(void)
 	mutex_unlock(&g_tas2562_sc_lock);
 }
 #endif
-
-#include "tas2562.h"
 #ifdef CONFIG_TAS25XX_ALGO
 #include <dsp/smart_amp.h>
 #include "tas25xx-calib.h"
