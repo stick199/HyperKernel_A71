@@ -211,6 +211,7 @@ msm_drm-$(CONFIG_DRM_SDE_SHD) += shd/shd_drm.o \
 	shd/sde_encoder_phys_shd.o
 
 msm_drm-$(CONFIG_DRM_SDE_SHP) += shp/shp_drm.o
+msm_drm-$(CONFIG_DRM_MSM_KCAL_CTRL) += sde/sde_kcal_ctrl.o
 
 msm_drm-$(CONFIG_DRM_MSM) += \
 	msm_atomic.o \

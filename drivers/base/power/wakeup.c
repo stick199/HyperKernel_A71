@@ -24,6 +24,7 @@
 #include <linux/irqdesc.h>
 
 #include "power.h"
+#include "boeffla_wl_blocker.h"
 
 #ifndef CONFIG_SUSPEND
 suspend_state_t pm_suspend_target_state;
@@ -588,6 +589,11 @@ static void wakeup_source_activate(struct wakeup_source *ws)
 	if (WARN_ONCE(wakeup_source_not_registered(ws),
 			"unregistered wakeup source\n"))
 		return;
+
+#ifdef CONFIG_BOEFFLA_WL_BLOCKER
+	if (boeffla_wl_check(ws->name))
+		return;
+#endif
 
 	ws->active = true;
 	ws->active_count++;

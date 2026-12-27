@@ -21,6 +21,7 @@
 #include <sound/pcm_params.h>
 #include <sound/soc-dapm.h>
 #include <sound/tlv.h>
+#include <sound/hyper_sound_control.h>
 #include <soc/swr-wcd.h>
 
 #include "bolero-cdc.h"
@@ -2315,7 +2316,7 @@ static void rx_macro_hphdelay_lutbypass(struct snd_soc_codec *codec,
 					hph_lut_bypass_reg,
 					0x80, 0x80);
 		}
-		if (rx_priv->hph_pwr_mode)
+		if (rx_priv->hph_pwr_mode || hyper_sc_high_perf_mode())
 			snd_soc_update_bits(codec, hph_comp_ctrl7, 0x20, 0x00);
 	}
 

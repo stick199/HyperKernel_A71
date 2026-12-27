@@ -13,6 +13,8 @@
 #include <linux/kernel.h>
 #include <linux/regmap.h>
 #include "bolero-cdc.h"
+#include <sound/hyper_sound_control.h>
+#include <linux/mutex.h>
 #include "internal.h"
 
 #define REG_BYTES 2
@@ -24,6 +26,115 @@ const u16 macro_id_base_offset[MAX_MACRO] = {
 	WSA_START_OFFSET,
 	VA_START_OFFSET,
 };
+
+#ifdef CONFIG_SOUND_CONTROL
+struct bolero_sc_entry {
+	u16 full_reg;
+	u16 macro_id;
+	s8 base_val;
+	bool seen;
+	enum { SC_KIND_HP_L, SC_KIND_HP_R, SC_KIND_MIC } kind;
+};
+
+static struct bolero_priv *g_bolero_sc_priv;
+static DEFINE_MUTEX(g_bolero_sc_lock);
+
+static struct bolero_sc_entry g_bolero_sc_regs[] = {
+	{ BOLERO_CDC_RX_RX0_RX_VOL_CTL, RX_MACRO, 0, false, SC_KIND_HP_L },
+	{ BOLERO_CDC_RX_RX1_RX_VOL_CTL, RX_MACRO, 0, false, SC_KIND_HP_R },
+	{ BOLERO_CDC_TX0_TX_VOL_CTL, TX_MACRO, 0, false, SC_KIND_MIC },
+	{ BOLERO_CDC_TX1_TX_VOL_CTL, TX_MACRO, 0, false, SC_KIND_MIC },
+	{ BOLERO_CDC_TX2_TX_VOL_CTL, TX_MACRO, 0, false, SC_KIND_MIC },
+	{ BOLERO_CDC_TX3_TX_VOL_CTL, TX_MACRO, 0, false, SC_KIND_MIC },
+};
+
+static u8 bolero_sc_calc_val(const struct bolero_sc_entry *e, s8 base_val)
+{
+	int offset = 0;
+	int adj;
+
+	switch (e->kind) {
+	case SC_KIND_HP_L:
+		offset = hyper_sc_get_hp_gain_l();
+		break;
+	case SC_KIND_HP_R:
+		offset = hyper_sc_get_hp_gain_r();
+		break;
+	case SC_KIND_MIC:
+		offset = hyper_sc_get_mic_gain();
+		break;
+	}
+	adj = clamp((int)base_val + offset, -84, 20);
+	return (u8)((s8)adj);
+}
+
+static u8 bolero_sc_adjust_reg(u16 full_reg, u8 raw_val)
+{
+	size_t idx;
+	u8 out = raw_val;
+
+	mutex_lock(&g_bolero_sc_lock);
+	for (idx = 0; idx < ARRAY_SIZE(g_bolero_sc_regs); idx++) {
+		if (g_bolero_sc_regs[idx].full_reg == full_reg) {
+			g_bolero_sc_regs[idx].base_val = (s8)raw_val;
+			g_bolero_sc_regs[idx].seen = true;
+			out = bolero_sc_calc_val(&g_bolero_sc_regs[idx],
+						 (s8)raw_val);
+			break;
+		}
+	}
+	mutex_unlock(&g_bolero_sc_lock);
+	return out;
+}
+
+static void bolero_sc_reapply(void)
+{
+	struct bolero_priv *priv;
+	size_t idx;
+
+	mutex_lock(&g_bolero_sc_lock);
+	priv = g_bolero_sc_priv;
+	if (!priv || !priv->dev_up || !priv->write_dev) {
+		mutex_unlock(&g_bolero_sc_lock);
+		return;
+	}
+	mutex_lock(&priv->io_lock);
+	for (idx = 0; idx < ARRAY_SIZE(g_bolero_sc_regs); idx++) {
+		struct bolero_sc_entry *e = &g_bolero_sc_regs[idx];
+		u16 off;
+		u8 val;
+
+		if (!e->seen || !priv->macros_supported[e->macro_id])
+			continue;
+		off = e->full_reg - macro_id_base_offset[e->macro_id];
+		val = bolero_sc_calc_val(e, e->base_val);
+		priv->write_dev(priv, e->macro_id, off, val);
+	}
+	mutex_unlock(&priv->io_lock);
+	mutex_unlock(&g_bolero_sc_lock);
+}
+
+void bolero_sc_set_priv(struct bolero_priv *priv)
+{
+	mutex_lock(&g_bolero_sc_lock);
+	g_bolero_sc_priv = priv;
+	mutex_unlock(&g_bolero_sc_lock);
+
+	if (priv)
+		hyper_sc_register_bolero_cb(bolero_sc_reapply);
+	else
+		hyper_sc_register_bolero_cb(NULL);
+}
+#else
+static inline u8 bolero_sc_adjust_reg(u16 full_reg, u8 raw_val)
+{
+	return raw_val;
+}
+
+void bolero_sc_set_priv(struct bolero_priv *priv)
+{
+}
+#endif
 
 int bolero_get_macro_id(bool va_no_dec_flag, u16 reg)
 {
@@ -137,8 +248,10 @@ static int regmap_bus_gather_write(void *context,
 	}
 	mutex_lock(&priv->io_lock);
 	for (i = 0; i < val_size; i++) {
-		__reg = (reg_p[0] + i * 4) - macro_id_base_offset[macro_id];
-		ret = priv->write_dev(priv, macro_id, __reg, ((u8 *)val)[i]);
+		u16 full_reg = reg_p[0] + i * 4;
+		u8 adj_val = bolero_sc_adjust_reg(full_reg, ((u8 *)val)[i]);
+		__reg = full_reg - macro_id_base_offset[macro_id];
+		ret = priv->write_dev(priv, macro_id, __reg, adj_val);
 		if (ret < 0) {
 			dev_err_ratelimited(dev,
 			"%s: Codec write failed (%d), reg:0x%x, size:%zd\n",

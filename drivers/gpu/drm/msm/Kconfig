@@ -200,3 +200,11 @@ config DRM_SDE_RSC
 	  avoids the display core power collapse. A client can also register
 	  for display core power collapse events on rsc.
 
+
+config DRM_MSM_KCAL_CTRL
+	bool "MSM SDE KCAL color calibration control"
+	depends on DRM_MSM
+	default n
+	help
+	  Exposes KCAL RGB/hue/saturation/value/contrast calibration via
+	  /sys/devices/platform/kcal_ctrl.0/ and /sys/module/msm_drm/parameters/.

@@ -81,5 +81,12 @@ source "sound/soc/codecs/Kconfig"
 # generic frame-work
 source "sound/soc/generic/Kconfig"
 
+config SOUND_CONTROL
+	bool "HyperKernel Qualcomm Sound Control interface"
+	default n
+	help
+	  Exposes /sys/kernel/sound_control/ for Bolero RX/TX digital gains,
+	  WCD937x LOHIFI power mode, and TAS2562 speaker gain offset.
+
 endif	# SND_SOC
 

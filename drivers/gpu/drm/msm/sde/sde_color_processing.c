@@ -25,6 +25,7 @@
 #include "sde_hw_interrupts.h"
 #include "sde_core_irq.h"
 #include "dsi_panel.h"
+#include "sde_kcal_ctrl.h"
 
 struct sde_cp_node {
 	u32 property_id;
@@ -641,8 +642,14 @@ static void sde_cp_crtc_setfeature(struct sde_cp_node *prop_node,
 	bool feature_enabled = false;
 	int ret = 0;
 	struct sde_ad_hw_cfg ad_cfg;
+	struct drm_msm_pcc kcal_pcc;
+	struct drm_msm_pa_hsic kcal_hsic;
 
 	sde_cp_get_hw_payload(prop_node, &hw_cfg, &feature_enabled);
+	if (prop_node->feature == SDE_CP_CRTC_DSPP_PCC)
+		sde_kcal_apply_pcc(&hw_cfg, &kcal_pcc, &feature_enabled);
+	else if (prop_node->feature == SDE_CP_CRTC_DSPP_HSIC)
+		sde_kcal_apply_hsic(&hw_cfg, &kcal_hsic, &feature_enabled);
 	hw_cfg.num_of_mixers = sde_crtc->num_mixers;
 	hw_cfg.last_feature = 0;
 
@@ -889,6 +896,17 @@ void sde_cp_crtc_apply_properties(struct drm_crtc *crtc)
 	}
 
 	mutex_lock(&sde_crtc->crtc_cp_lock);
+
+	if (sde_kcal_consume_dirty()) {
+		list_for_each_entry(prop_node, &sde_crtc->feature_list,
+				    feature_list) {
+			if ((prop_node->feature == SDE_CP_CRTC_DSPP_PCC ||
+			     prop_node->feature == SDE_CP_CRTC_DSPP_HSIC) &&
+			    list_empty(&prop_node->dirty_list)) {
+				sde_cp_update_list(prop_node, sde_crtc, true);
+			}
+		}
+	}
 
 	/* Check if dirty lists are empty and ad features are disabled for
 	 * early return. If ad properties are active then we need to issue
@@ -1223,7 +1241,8 @@ void sde_cp_crtc_suspend(struct drm_crtc *crtc)
 
 void sde_cp_crtc_resume(struct drm_crtc *crtc)
 {
-	/* placeholder for operations needed during resume */
+	if (sde_kcal_is_active())
+		sde_kcal_mark_dirty();
 }
 
 void sde_cp_crtc_clear(struct drm_crtc *crtc)

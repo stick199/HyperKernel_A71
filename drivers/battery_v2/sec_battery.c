@@ -16,6 +16,7 @@
 
 #include <linux/sec_param.h>
 #include <linux/sec_debug.h>
+#include <linux/fastchg.h>
 
 #ifdef CONFIG_SAMSUNG_BATTERY_DISALLOW_DEEP_SLEEP
 #include <linux/clk.h>
@@ -1153,6 +1154,16 @@ int sec_bat_set_charging_current(struct sec_battery_info *battery)
 	unsigned int input_current = battery->pdata->charging_current[battery->cable_type].input_current_limit,
 		charging_current = battery->pdata->charging_current[battery->cable_type].fast_charging_current,
 		topoff_current = battery->pdata->full_check_current_1st;
+
+#ifdef CONFIG_FORCE_FAST_CHARGE
+	if (force_fast_charge == 1 && battery->cable_type == SEC_BATTERY_CABLE_USB) {
+		unsigned int fc_ma = (unsigned int)fast_charge_usb_ma;
+		if (input_current < fc_ma)
+			input_current = fc_ma;
+		if (charging_current < fc_ma)
+			charging_current = fc_ma;
+	}
+#endif
 
 	if (battery->aicl_current)
 		input_current = battery->aicl_current;

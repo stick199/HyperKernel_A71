@@ -926,6 +926,7 @@ static int bolero_probe(struct platform_device *pdev)
 	}
 	priv->read_dev = __bolero_reg_read;
 	priv->write_dev = __bolero_reg_write;
+	bolero_sc_set_priv(priv);
 
 	BLOCKING_INIT_NOTIFIER_HEAD(&priv->notifier);
 	priv->plat_data.handle = (void *) priv;
@@ -981,6 +982,7 @@ static int bolero_remove(struct platform_device *pdev)
 	if (!priv)
 		return -EINVAL;
 
+	bolero_sc_set_priv(NULL);
 	of_platform_depopulate(&pdev->dev);
 	mutex_destroy(&priv->io_lock);
 	mutex_destroy(&priv->clk_lock);

@@ -1020,3 +1020,10 @@ config PREVENT_USB_CONN_OVERHEAT
     default n
     help
 	  Say Y to enable CONFIG_PREVENT_USB_CONN_OVERHEAT
+
+config FORCE_FAST_CHARGE
+	bool "Force USB fast charge"
+	default n
+	help
+	  Exposes /sys/kernel/fast_charge/ to raise USB SDP current limit
+	  while preserving AICL and thermal throttling safeguards.

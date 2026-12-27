@@ -89,6 +89,7 @@ struct bolero_priv {
 struct regmap *bolero_regmap_init(struct device *dev,
 				  const struct regmap_config *config);
 int bolero_get_macro_id(bool va_no_dec_flag, u16 reg);
+void bolero_sc_set_priv(struct bolero_priv *priv);
 
 extern const struct regmap_config bolero_regmap_config;
 extern u8 *bolero_reg_access[MAX_MACRO];

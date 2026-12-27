@@ -80,3 +80,5 @@ obj-$(CONFIG_WIRELESS_CHARGER_MFC)	+= mfc_charger.o
 obj-$(CONFIG_SWITCHING_S2ASL01)   += s2asl01_switching.o
 obj-$(CONFIG_PM_S2MU106)  		+= s2mu106_pmeter.o
 obj-$(CONFIG_PM_S2MU107)  		+= s2mu107_pmeter.o
+
+obj-$(CONFIG_FORCE_FAST_CHARGE)	+= fastchg.o

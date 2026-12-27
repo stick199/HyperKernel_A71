@@ -41,6 +41,38 @@
 #include <sound/soc.h>
 #include <sound/initval.h>
 #include <sound/tlv.h>
+#include <linux/mutex.h>
+#include <sound/hyper_sound_control.h>
+
+#ifdef CONFIG_SOUND_CONTROL
+static struct tas2562_priv *g_tas2562_sc;
+static unsigned int g_tas2562_base_reg0;
+static bool g_tas2562_reg0_seen;
+static DEFINE_MUTEX(g_tas2562_sc_lock);
+
+static unsigned int tas2562_sc_adjust_reg0(unsigned int value)
+{
+	int level = (int)((value >> 1) & 0x1FU);
+	int adj = clamp(level + hyper_sc_get_speaker_gain(), 0, 0x16);
+	return (value & ~0x3EU) | ((unsigned int)adj << 1);
+}
+
+static void tas2562_sc_reapply(void)
+{
+	struct tas2562_priv *p;
+	unsigned int val;
+
+	mutex_lock(&g_tas2562_sc_lock);
+	p = g_tas2562_sc;
+	if (!p || !g_tas2562_reg0_seen) {
+		mutex_unlock(&g_tas2562_sc_lock);
+		return;
+	}
+	val = tas2562_sc_adjust_reg0(g_tas2562_base_reg0);
+	p->write(p, channel_both, TAS2562_PLAYBACKCONFIGURATIONREG0, val);
+	mutex_unlock(&g_tas2562_sc_lock);
+}
+#endif
 
 #include "tas2562.h"
 #ifdef CONFIG_TAS25XX_ALGO
@@ -99,6 +131,14 @@ static unsigned int tas2562_codec_read(struct snd_soc_codec *codec,
 	struct tas2562_priv *p_tas2562 = snd_soc_codec_get_drvdata(codec);
 
 	p_tas2562->read (p_tas2562, channel_left, reg, &value);
+#ifdef CONFIG_SOUND_CONTROL
+	if (reg == TAS2562_PLAYBACKCONFIGURATIONREG0) {
+		mutex_lock(&g_tas2562_sc_lock);
+		if (g_tas2562_reg0_seen)
+			value = (value & ~0x3EU) | (g_tas2562_base_reg0 & 0x3EU);
+		mutex_unlock(&g_tas2562_sc_lock);
+	}
+#endif
 	dev_dbg(p_tas2562->dev, "%s, reg=%d, value=%d", __func__, reg, value);
 
 	return value;
@@ -207,6 +247,15 @@ static int tas2562_codec_write(struct snd_soc_codec *codec, unsigned int reg,
 	struct tas2562_priv *p_tas2562 = snd_soc_codec_get_drvdata(codec);
 
 	dev_dbg(p_tas2562->dev, "%s: %d, %d", __func__, reg, value);
+#ifdef CONFIG_SOUND_CONTROL
+	if (reg == TAS2562_PLAYBACKCONFIGURATIONREG0) {
+		mutex_lock(&g_tas2562_sc_lock);
+		g_tas2562_base_reg0 = value;
+		g_tas2562_reg0_seen = true;
+		value = tas2562_sc_adjust_reg0(value);
+		mutex_unlock(&g_tas2562_sc_lock);
+	}
+#endif
 	p_tas2562->write (p_tas2562, channel_both, reg, value);
 
 	return 0;
@@ -1093,6 +1142,12 @@ static int tas2562_codec_probe(struct snd_soc_codec *codec)
 
 	tas2562_load_init(p_tas2562);
 	tas2562_iv_enable(p_tas2562, 1);
+#ifdef CONFIG_SOUND_CONTROL
+	mutex_lock(&g_tas2562_sc_lock);
+	g_tas2562_sc = p_tas2562;
+	mutex_unlock(&g_tas2562_sc_lock);
+	hyper_sc_register_spk_cb(tas2562_sc_reapply);
+#endif
 	dev_dbg(p_tas2562->dev, "%s\n", __func__);
 
 	return 0;
@@ -1100,6 +1155,12 @@ static int tas2562_codec_probe(struct snd_soc_codec *codec)
 
 static int tas2562_codec_remove(struct snd_soc_codec *codec)
 {
+#ifdef CONFIG_SOUND_CONTROL
+	hyper_sc_register_spk_cb(NULL);
+	mutex_lock(&g_tas2562_sc_lock);
+	g_tas2562_sc = NULL;
+	mutex_unlock(&g_tas2562_sc_lock);
+#endif
 	return 0;
 }
 
