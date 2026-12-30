@@ -2482,13 +2482,21 @@ static int zs_register_shrinker(struct zs_pool *pool)
 #define ZS_COMPACT_INTERVAL	1
 
 struct zs_pool *g_pool;
+static DEFINE_SPINLOCK(g_pool_lock);
 
 static void do_zs_compact(struct work_struct *work)
 {
 	unsigned long pages_freed;
-	if (g_pool) {
-		pages_freed = zs_compact(g_pool);
-		pr_info("zs_compact pages_freed=%d", pages_freed);
+	unsigned long flags;
+	struct zs_pool *pool;
+
+	spin_lock_irqsave(&g_pool_lock, flags);
+	pool = g_pool;
+	spin_unlock_irqrestore(&g_pool_lock, flags);
+
+	if (pool) {
+		pages_freed = zs_compact(pool);
+		pr_info("zs_compact pages_freed=%lu", pages_freed);
 	}
 }
 static DECLARE_WORK(zs_compact_work, do_zs_compact);
@@ -2517,12 +2525,19 @@ static bool zs_compactable(struct zs_pool *pool, unsigned int pages)
 void try_schedule_zs_compact(void)
 {
 	static unsigned long resume = INITIAL_JIFFIES;
+	unsigned long flags;
+	bool should_schedule = false;
 
 	if (time_is_before_jiffies(resume) &&
-			!work_pending(&zs_compact_work) &&
-			zs_compactable(g_pool, ZS_COMPACT_THRESHOLD)) {
-		resume = jiffies + ZS_COMPACT_INTERVAL * HZ;
-		schedule_work(&zs_compact_work);
+			!work_pending(&zs_compact_work)) {
+		spin_lock_irqsave(&g_pool_lock, flags);
+		if (g_pool && zs_compactable(g_pool, ZS_COMPACT_THRESHOLD)) {
+			resume = jiffies + ZS_COMPACT_INTERVAL * HZ;
+			should_schedule = true;
+		}
+		spin_unlock_irqrestore(&g_pool_lock, flags);
+		if (should_schedule)
+			schedule_work(&zs_compact_work);
 	}
 }
 
@@ -2539,6 +2554,7 @@ void try_schedule_zs_compact(void)
 struct zs_pool *zs_create_pool(const char *name)
 {
 	int i;
+	unsigned long flags;
 	struct zs_pool *pool;
 	struct size_class *prev_class = NULL;
 
@@ -2636,8 +2652,10 @@ struct zs_pool *zs_create_pool(const char *name)
 	if (zs_register_migration(pool))
 		goto err;
 
+	spin_lock_irqsave(&g_pool_lock, flags);
 	if (!g_pool)
 		g_pool = pool;
+	spin_unlock_irqrestore(&g_pool_lock, flags);
 
 	register_on_app_mmput_callback(try_schedule_zs_compact);
 
@@ -2658,6 +2676,20 @@ EXPORT_SYMBOL_GPL(zs_create_pool);
 void zs_destroy_pool(struct zs_pool *pool)
 {
 	int i;
+	unsigned long flags;
+	bool was_global = false;
+
+	spin_lock_irqsave(&g_pool_lock, flags);
+	if (g_pool == pool) {
+		g_pool = NULL;
+		was_global = true;
+	}
+	spin_unlock_irqrestore(&g_pool_lock, flags);
+
+	if (was_global) {
+		register_on_app_mmput_callback(NULL);
+		cancel_work_sync(&zs_compact_work);
+	}
 
 	zs_unregister_shrinker(pool);
 	zs_unregister_migration(pool);
