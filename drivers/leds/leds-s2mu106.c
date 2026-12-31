@@ -1122,6 +1122,50 @@ static ssize_t rear_flash_show(struct device *dev,
 	return sprintf(buf, "%d\n", g_fled_data->sysfs_input_data);
 }
 
+static int s2mu106_flashlight_brightness_set(struct led_classdev *cdev,
+					     enum led_brightness brightness)
+{
+	struct s2mu106_fled_data *fled = g_fled_data;
+	unsigned int torch_current;
+	int idx;
+
+	if (!fled)
+		return -ENODEV;
+
+	mutex_lock(&fled->lock);
+	if (brightness == LED_OFF) {
+		fled->sysfs_input_data = 0;
+		if (fled->control_mode == CONTROL_I2C) {
+			s2mu106_fled_set_mode(fled, 1, S2MU106_FLED_MODE_OFF);
+		} else {
+			s2mu106_fled_set_flash_curr(fled, 1, fled->flash_current);
+			s2mu106_fled_set_torch_curr(fled, 1, fled->torch_current);
+			s2mu106_led_mode_ctrl(S2MU106_FLED_MODE_OFF);
+		}
+	} else {
+		/* brightness == 1 is standard on/off toggle -> use bright torch level;
+		 * values 2..255 map linearly across calibrated levels [0..4]. */
+		if (brightness == 1)
+			idx = S2MU106_FLASH_LIGHT_MAX - 1;
+		else
+			idx = ((int)brightness - 1) * S2MU106_FLASH_LIGHT_MAX / 255;
+		if (idx < 0)
+			idx = 0;
+		if (idx >= S2MU106_FLASH_LIGHT_MAX)
+			idx = S2MU106_FLASH_LIGHT_MAX - 1;
+		torch_current = fled->flashlight_current[idx];
+		fled->sysfs_input_data = 1;
+		if (fled->control_mode == CONTROL_I2C) {
+			s2mu106_fled_set_mode(fled, 1, S2MU106_FLED_MODE_TORCH);
+		} else {
+			s2mu106_fled_set_torch_curr(fled, 1, torch_current);
+			s2mu106_led_mode_ctrl(S2MU106_FLED_MODE_FACTORY);
+		}
+	}
+	mutex_unlock(&fled->lock);
+	return 0;
+}
+
 
 static DEVICE_ATTR(rear_flash, S_IRUSR|S_IWUSR|S_IRGRP|S_IWGRP|S_IROTH,
 	rear_flash_show, rear_flash_store);
@@ -1236,6 +1280,16 @@ static int s2mu106_led_probe(struct platform_device *pdev)
 
 	//create sysfs for camera.
 	create_flash_sysfs(fled_data);
+
+	fled_data->flashlight_cdev.name = "flashlight";
+	fled_data->flashlight_cdev.max_brightness = 255;
+	fled_data->flashlight_cdev.brightness_set_blocking =
+		s2mu106_flashlight_brightness_set;
+	ret = devm_led_classdev_register(&pdev->dev,
+					 &fled_data->flashlight_cdev);
+	if (ret < 0)
+		pr_err("%s: unable to register flashlight LED class dev (%d)\n",
+		       __func__, ret);
 
 	pr_info("%s: s2mu106_fled loaded\n", __func__);
 	return 0;

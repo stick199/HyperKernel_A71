@@ -142,6 +142,7 @@ struct s2mu106_fled_data {
 	struct s2mu106_fled_platform_data *pdata;
 	struct s2mu106_fled_chan channel[S2MU106_CH_MAX];
 	struct led_classdev cdev;
+	struct led_classdev flashlight_cdev;
 	struct device *dev;
 	struct device *flash_dev;
 
