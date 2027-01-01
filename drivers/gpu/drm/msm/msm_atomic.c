@@ -18,6 +18,8 @@
 
 #include <linux/msm_drm_notify.h>
 #include <linux/notifier.h>
+#include <linux/cpu_input_boost.h>
+#include <linux/devfreq_boost.h>
 
 #include "msm_drv.h"
 #include "msm_kms.h"
@@ -627,6 +629,8 @@ static void complete_commit(struct msm_commit *c)
 	msm_atomic_helper_commit_modeset_disables(dev, state);
 
 	drm_atomic_helper_commit_planes(dev, state, 0);
+	cpu_input_boost_kick_frame();
+	devfreq_boost_kick_frame();
 
 #if defined(CONFIG_DISPLAY_SAMSUNG)
 	/* TODO: check if _sde_encoder_trigger_start() is suitable

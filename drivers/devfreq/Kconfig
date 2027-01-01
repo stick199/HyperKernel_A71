@@ -265,4 +265,34 @@ config DEVFREQ_GOV_CDSPL3
 
 source "drivers/devfreq/event/Kconfig"
 
+config DEVFREQ_BOOST
+	bool "Input and DRM frame-commit devfreq booster"
+	depends on PM_DEVFREQ && INPUT
+	default n
+
+config DEVFREQ_BOOST_GPU_FREQ
+	int "GPU boost floor frequency (Hz)"
+	depends on DEVFREQ_BOOST
+	default 355000000
+
+config DEVFREQ_BOOST_BW_PCT
+	int "Memory bandwidth boost percentage (0-100)"
+	depends on DEVFREQ_BOOST
+	default 50
+
+config DEVFREQ_BOOST_INPUT_MS
+	int "Devfreq input boost duration (ms)"
+	depends on DEVFREQ_BOOST
+	default 60
+
+config DEVFREQ_BOOST_FRAME_MS
+	int "Devfreq DRM frame-commit boost duration (ms)"
+	depends on DEVFREQ_BOOST
+	default 24
+
+config ADRENO_IDLER
+	bool "Adreno Idler addon for msm-adreno-tz"
+	depends on DEVFREQ_GOV_QCOM_ADRENO_TZ
+	default n
+
 endif # PM_DEVFREQ
