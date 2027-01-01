@@ -30,7 +30,7 @@ build_kernel() {
 
     cat >> arch/arm64/configs/temp_defconfig <<'EOF'
 
-CONFIG_THINLTO=y
+# CONFIG_THINLTO is not set
 # CONFIG_LTO_NONE is not set
 CONFIG_LTO_CLANG=y
 EOF
