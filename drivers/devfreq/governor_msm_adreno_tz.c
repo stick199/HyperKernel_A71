@@ -22,11 +22,22 @@
 #include <linux/msm_adreno_devfreq.h>
 #include <asm/cacheflush.h>
 #include <soc/qcom/scm.h>
+#include <linux/devfreq_boost.h>
 #include "governor.h"
 
 static DEFINE_SPINLOCK(tz_lock);
 static DEFINE_SPINLOCK(sample_lock);
 static DEFINE_SPINLOCK(suspend_lock);
+
+#ifdef CONFIG_ADRENO_IDLER
+static bool adreno_idler_active = true;
+module_param_named(adreno_idler_active, adreno_idler_active, bool, 0644);
+static unsigned long adreno_idler_idleworkload = 5000;
+module_param_named(adreno_idler_idleworkload, adreno_idler_idleworkload, ulong, 0644);
+static unsigned int adreno_idler_idlewait = 20;
+module_param_named(adreno_idler_idlewait, adreno_idler_idlewait, uint, 0644);
+static unsigned int adreno_idler_idlecount;
+#endif
 /*
  * FLOOR is 5msec to capture up to 3 re-draws
  * per frame for 60fps content.
@@ -407,6 +418,20 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 		level = min_t(int, level, devfreq->profile->max_state - 1);
 	}
 
+#ifdef CONFIG_ADRENO_IDLER
+	if (adreno_idler_active && !devfreq_boost_is_active()) {
+		if (stats.busy_time < adreno_idler_idleworkload) {
+			if (adreno_idler_idlecount < adreno_idler_idlewait)
+				adreno_idler_idlecount++;
+			if (adreno_idler_idlecount >= adreno_idler_idlewait)
+				level = devfreq->profile->max_state - 1;
+		} else {
+			adreno_idler_idlecount = 0;
+		}
+	} else {
+		adreno_idler_idlecount = 0;
+	}
+#endif
 	*freq = devfreq->profile->freq_table[level];
 	return 0;
 }

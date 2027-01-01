@@ -121,3 +121,4 @@ obj-$(CONFIG_UNICORE32)			+= unicore2-cpufreq.o
 
 # CPUfreq limit API
 obj-$(CONFIG_CPU_FREQ_LIMIT)             += cpufreq_limit.o
+obj-$(CONFIG_CPU_INPUT_BOOST)		+= cpu_input_boost.o

@@ -26,6 +26,7 @@
 #include <linux/printk.h>
 #include <linux/hrtimer.h>
 #include <linux/of.h>
+#include <linux/devfreq_boost.h>
 #include "governor.h"
 
 static struct class *devfreq_class;
@@ -268,6 +269,8 @@ int update_devfreq(struct devfreq *devfreq)
 	if (err)
 		return err;
 
+	freq = devfreq_boost_apply(devfreq, freq);
+
 	/*
 	 * Adjust the frequency with user freq and QoS.
 	 *
@@ -506,6 +509,8 @@ static void devfreq_dev_release(struct device *dev)
 {
 	struct devfreq *devfreq = to_devfreq(dev);
 
+	devfreq_boost_unregister_dev(devfreq);
+
 	mutex_lock(&devfreq_list_lock);
 	list_del(&devfreq->node);
 	mutex_unlock(&devfreq_list_lock);
@@ -626,6 +631,7 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	}
 	mutex_unlock(&devfreq_list_lock);
 
+	devfreq_boost_register_dev(devfreq);
 	return devfreq;
 
 err_init:

@@ -213,6 +213,36 @@ config CPU_BOOST
 
 	  If in doubt, say N.
 
+config CPU_INPUT_BOOST
+	bool "Cluster-aware CPU input, wake, and DRM frame-commit booster"
+	depends on CPU_FREQ && INPUT
+	default n
+
+config CPU_INPUT_BOOST_FREQ_LP
+	int "Little cluster boost frequency (kHz)"
+	depends on CPU_INPUT_BOOST
+	default 1248000
+
+config CPU_INPUT_BOOST_FREQ_HP
+	int "Big cluster boost frequency (kHz)"
+	depends on CPU_INPUT_BOOST
+	default 1516800
+
+config CPU_INPUT_BOOST_INPUT_MS
+	int "CPU input boost duration (ms)"
+	depends on CPU_INPUT_BOOST
+	default 60
+
+config CPU_INPUT_BOOST_FRAME_MS
+	int "CPU DRM frame-commit boost duration (ms)"
+	depends on CPU_INPUT_BOOST
+	default 24
+
+config CPU_INPUT_BOOST_WAKE_MS
+	int "CPU wake boost duration (ms)"
+	depends on CPU_INPUT_BOOST
+	default 500
+
 config CPU_FREQ_GOV_SCHEDUTIL
 	bool "'schedutil' cpufreq policy governor"
 	depends on CPU_FREQ && SMP
